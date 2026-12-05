@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Feedback</title>
+<!--
+  各 App 共用的反馈表单。App 用浏览器打开：
+    https://josephlee3.github.io/feedback/#app=bibleverse&v=1.3.4&os=android&osv=14&device=Sony%20SO-54C&lang=zh-Hant
+  参数放在 # 后面，浏览器不会发给任何服务器；按「送出」才把表单发到 Cloudflare Worker（JosephLee3/app-feedback 仓库），
+  Worker 再开成私有仓库里的 GitHub Issue。可选参数：type=data（显示「数据有误」类型并默认选它）、ctx=相关内容（如日期、节日名）。
+-->
+<style>
+  :root { --bg: #ffffff; --text: #1d1f23; --muted: #5d6470; --line: #e3e6ea; --accent: #2c5b55; --chip: #eef2f1;
+          --field: #f6f7f8; --danger: #b3261e; --danger-bg: #fbeceb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --text: #e6e8eb; --muted: #a2a9b3; --line: #2a3038; --accent: #8cc5b8; --chip: #1c2128;
+            --field: #181c21; --danger: #f2b8b5; --danger-bg: #3a1f1e; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+         -webkit-text-size-adjust: 100%; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px calc(48px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 24px; line-height: 1.3; margin: 0; }
+  .app-name { color: var(--muted); margin: 2px 0 20px; font-size: 15px; }
+  .field { margin: 0 0 20px; border: 0; padding: 0; min-width: 0; }
+  .label { display: block; font-size: 14px; font-weight: 600; margin: 0 0 8px; padding: 0; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+
+  .types { display: flex; flex-wrap: wrap; gap: 8px; }
+  .types label { position: relative; }
+  .types input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .types span { display: inline-block; padding: 7px 14px; border-radius: 999px; background: var(--chip); font-size: 14px; line-height: 1.4; }
+  .types input:checked + span { background: var(--accent); color: var(--bg); }
+  .types input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  textarea, input[type="email"] { width: 100%; font: inherit; color: var(--text); background: var(--field);
+    border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  textarea { min-height: 148px; resize: vertical; }
+  textarea:focus, input[type="email"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  ::placeholder { color: var(--muted); opacity: .8; }
+  .counter { text-align: right; color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  .shots { display: flex; flex-wrap: wrap; gap: 10px; }
+  .shot, .add-shot { width: 76px; height: 76px; border-radius: 12px; position: relative; }
+  .shot img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); display: block; }
+  .shot button { position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--bg);
+    background: var(--text); color: var(--bg); font-size: 14px; line-height: 1; padding: 0; cursor: pointer; }
+  .add-shot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border: 1.5px dashed var(--line); background: var(--field); color: var(--muted); font-size: 12px; cursor: pointer; }
+  .add-shot b { font-size: 24px; font-weight: 400; line-height: 1; }
+  .add-shot.busy { opacity: .5; pointer-events: none; }
+
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+  .sent-with { background: var(--chip); border-radius: 12px; padding: 12px 14px; margin: 0 0 20px; font-size: 14px; }
+  .sent-with p { margin: 0 0 6px; font-weight: 600; }
+  .sent-with dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; }
+  .sent-with dt { color: var(--muted); }
+  .sent-with dd { margin: 0; overflow-wrap: anywhere; }
+
+  #turnstile { margin: 0 0 12px; }
+  .send { width: 100%; font: inherit; font-weight: 600; padding: 13px; border: 0; border-radius: 12px;
+    background: var(--accent); color: var(--bg); cursor: pointer; }
+  .send:disabled { opacity: .6; cursor: default; }
+  .error { background: var(--danger-bg); color: var(--danger); border-radius: 12px; padding: 10px 14px; margin: 12px 0 0; font-size: 14px; }
+  .error a { color: inherit; font-weight: 600; display: inline-block; margin-top: 4px; }
+  .error small { display: block; opacity: .85; margin-top: 2px; }
+
+  .privacy { color: var(--muted); font-size: 13px; margin: 24px 0 0; }
+  a { color: var(--accent); }
+
+  .center { text-align: center; padding-top: 48px; }
+  .check { width: 64px; height: 64px; border-radius: 50%; background: var(--accent); color: var(--bg);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 34px; margin-bottom: 16px; }
+  .center h1 { margin-bottom: 8px; }
+  .center p { color: var(--muted); margin: 0 auto; max-width: 420px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="no-app" class="center" hidden>
+    <h1 data-t="noAppTitle"></h1>
+    <p data-t="noAppBody"></p>
+  </section>
+
+  <section id="done" class="center" hidden>
+    <div class="check" aria-hidden="true">✓</div>
+    <h1 data-t="doneTitle"></h1>
+    <p id="done-body"></p>
+  </section>
+
+  <form id="form" novalidate hidden>
+    <h1 data-t="pageTitle"></h1>
+    <p class="app-name" id="app-name"></p>
+
+    <fieldset class="field">
+      <legend class="label" data-t="typeLabel"></legend>
+      <div class="types" id="types"></div>
+    </fieldset>
+
+    <div class="field">
+      <label class="label" for="message" data-t="messageLabel"></label>
+      <textarea id="message" maxlength="5000" rows="6"></textarea>
+      <div class="counter" id="counter" aria-hidden="true">0 / 5000</div>
+    </div>
+
+    <div class="field">
+      <span class="label" data-t="shotsLabel"></span>
+      <div class="shots" id="shots">
+        <label class="add-shot" id="add-shot">
+          <b aria-hidden="true">+</b><span data-t="addShot"></span>
+          <input type="file" id="file" accept="image/*" multiple hidden>
+        </label>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="label" for="email" data-t="emailLabel"></label>
+      <input type="email" id="email" maxlength="200" autocomplete="email" inputmode="email" spellcheck="false">
+      <p class="hint" data-t="emailHint"></p>
+    </div>
+
+    <!-- 隐藏栏位：真人看不到；自动填表的机器人会填 -->
+    <div class="hp" aria-hidden="true">
+      <label>Website <input type="text" id="website" tabindex="-1" autocomplete="off"></label>
+    </div>
+
+    <div class="sent-with">
+      <p data-t="sentWith"></p>
+      <dl id="meta"></dl>
+    </div>
+
+    <div id="turnstile"></div>
+    <button type="submit" class="send" id="send" data-t="send"></button>
+    <div class="error" id="error" role="alert" hidden>
+      <span id="error-text"></span>
+      <div id="mail" hidden><a id="mail-link" href="#" data-t="mailInstead"></a><small id="mail-hint" data-t="mailShotsHint" hidden></small></div>
+    </div>
+
+    <p class="privacy"><span data-t="privacyNote"></span> <a id="privacy-link" href="/" hidden data-t="privacyLink"></a></p>
+  </form>
+</main>
+
+<script>
+'use strict';
+
+// ===== 设置 =====
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+// Cloudflare Worker 的网址（JosephLee3/app-feedback 仓库，`npm run deploy` 后显示）
+const API = LOCAL ? 'http://localhost:8787' : 'https://app-feedback.linklove.workers.dev';
+// Turnstile 站点密钥（公开的那个）；本机用 Cloudflare 的测试密钥（永远通过）
+const SITEKEY = LOCAL ? '1x00000000000000000000AA' : '0x4AAAAAAGhY0-jp5sWCZxps';
+// 送不出去时「改用电子邮件」寄到这里（和隐私政策里的联系邮箱相同）
+const CONTACT = 'markcat@live.com';
+const MAX_SHOTS = 3;
+const MAX_SHOT_BYTES = 400 * 1024;
+const MAX_SIDE = 1600;
+
+// ===== 文字（12 种语言，和聖句100句相同）=====
+const LANG_NAMES = { 'zh-Hant': '繁體中文', 'zh-Hans': '简体中文', en: 'English', ja: '日本語', ko: '한국어', es: 'Español',
+  'pt-BR': 'Português', fr: 'Français', de: 'Deutsch', id: 'Bahasa Indonesia', vi: 'Tiếng Việt', th: 'ไทย' };
+
+const TEXT = {
+  en: {
+    pageTitle: 'Send Feedback', typeLabel: 'Type',
+    types: { bug: 'Problem / bug', crash: 'Error / crash', suggestion: 'Suggestion', other: 'Other', data: 'Wrong information' },
+    messageLabel: 'Description',
+    ph: { bug: 'What happened, and what did you expect? If you know how to make it happen again, list the steps.',
+          crash: 'What were you doing when the error or crash happened?',
+          suggestion: 'What would you like the app to add or do better?',
+          other: 'Tell us anything.',
+          data: 'What is wrong, and what should it be?' },
+    shotsLabel: 'Screenshots (optional, up to 3)', addShot: 'Add', removeShot: 'Remove',
+    emailLabel: 'Email (optional)', emailHint: 'Only if you would like a reply.',
+    sentWith: 'Sent along with your feedback',
+    rowApp: 'App', rowSystem: 'System', rowDevice: 'Device', rowLanguage: 'App language', rowCtx: 'Related to',
+    send: 'Send', sending: 'Sending…',
+    doneTitle: 'Thank you!', doneBody: 'We have received your feedback (No. {n}). You can close this page and go back to the app.',
+    noAppTitle: 'Open this page from the app',
+    noAppBody: 'Please open the feedback page from the app’s settings, so we know which app and version it is about.',
+    err: { empty_message: 'Please describe the problem or idea.',
+           invalid_email: 'This email address doesn’t look right.',
+           captcha_failed: 'The security check didn’t pass. Please try again.',
+           rate_limited: 'Too many in a short time. Please wait a minute and try again.',
+           too_large: 'The screenshots are too large. Remove one and try again.',
+           image: 'This image couldn’t be added.',
+           network: 'Couldn’t send. Check your internet connection and try again, or send it by email.',
+           server: 'Something went wrong on our side. Please try again later, or send it by email.' },
+    mailInstead: 'Send by email instead', mailShotsHint: 'Screenshots aren’t included in the email; attach them in your mail app.',
+    privacyNote: 'What you send (your description, screenshots, your email if given, and the details above) is stored privately and used only to improve the app and to reply to you. Nothing is sent until you tap Send.',
+    privacyLink: 'Privacy Policy',
+  },
+  'zh-Hant': {
+    pageTitle: '意見回饋', typeLabel: '類型',
+    types: { bug: '問題／Bug', crash: '錯誤／閃退', suggestion: '建議', other: '其他', data: '資料有誤' },
+    messageLabel: '說明',
+    ph: { bug: '發生了什麼事？原本預期會怎樣？如果知道怎麼重現，也請寫下步驟。',
+          crash: '出現錯誤或閃退時，你正在做什麼？',
+          suggestion: '你希望 App 加上或改進什麼？',
+          other: '想說的都可以寫在這裡。',
+          data: '哪裡不對？正確的應該是什麼？' },
+    shotsLabel: '截圖（選填，最多 3 張）', addShot: '新增', removeShot: '移除',
+    emailLabel: '電子郵件（選填）', emailHint: '想收到回覆再填。',
+    sentWith: '會一起送出',
+    rowApp: 'App', rowSystem: '系統', rowDevice: '機型', rowLanguage: 'App 語言', rowCtx: '相關內容',
+    send: '送出', sending: '送出中…',
+    doneTitle: '謝謝你！', doneBody: '已收到你的意見（編號 {n}）。可以關掉這一頁，回到 App。',
+    noAppTitle: '請從 App 裡打開這一頁',
+    noAppBody: '請從 App 的設定打開意見回饋，這樣才知道是哪個 App、哪個版本。',
+    err: { empty_message: '請寫下問題或想法。',
+           invalid_email: '這個電子郵件地址好像不對。',
+           captcha_failed: '安全驗證沒有通過，請再試一次。',
+           rate_limited: '短時間內送出太多次，請等一分鐘再試。',
+           too_large: '截圖太大了，請移除一張再試。',
+           image: '這張圖片無法加入。',
+           network: '送不出去。請檢查網路後再試，或改用電子郵件寄送。',
+           server: '我們這邊出了點問題。請稍後再試，或改用電子郵件寄送。' },
+    mailInstead: '改用電子郵件寄送', mailShotsHint: '電子郵件不會自動附上截圖，請在郵件 App 裡自行附加。',
+    privacyNote: '你送出的內容（說明、截圖、選填的電子郵件和上面列出的資訊）會私下保存，只用來改進 App 和回覆你。按下「送出」之前，什麼都不會傳送。',
+    privacyLink: '隱私權政策',
+  },
+  'zh-Hans': {
+    pageTitle: '意见反馈', typeLabel: '类型',
+    types: { bug: '问题／Bug', crash: '错误／闪退', suggestion: '建议', other: '其他', data: '数据有误' },
+    messageLabel: '说明',
+    ph: { bug: '发生了什么？原本预期会怎样？如果知道怎么重现，也请写下步骤。',
+          crash: '出现错误或闪退时，你正在做什么？',
+          suggestion: '你希望 App 增加或改进什么？',
+          other: '想说的都可以写在这里。',
+          data: '哪里不对？正确的应该是什么？' },
+    shotsLabel: '截图（选填，最多 3 张）', addShot: '添加', removeShot: '移除',
+    emailLabel: '电子邮箱（选填）', emailHint: '想收到回复再填。',
+    sentWith: '会一起发送',
+    rowApp: 'App', rowSystem: '系统', rowDevice: '机型', rowLanguage: 'App 语言', rowCtx: '相关内容',
+    send: '发送', sending: '发送中…',
+    doneTitle: '谢谢你！', doneBody: '已收到你的反馈（编号 {n}）。可以关掉这一页，回到 App。',
+    noAppTitle: '请从 App 里打开这一页',
+    noAppBody: '请从 App 的设置里打开意见反馈，这样才知道是哪个 App、哪个版本。',
+    err: { empty_message: '请写下问题或想法。',
+           invalid_email: '这个邮箱地址好像不对。',
+           captcha_failed: '安全验证没有通过，请再试一次。',
+           rate_limited: '短时间内发送太多次，请等一分钟再试。',
+           too_large: '截图太大了，请移除一张再试。',
+           image: '这张图片无法添加。',
+           network: '发送失败。请检查网络后再试，或改用邮件发送。',
+           server: '我们这边出了点问题。请稍后再试，或改用邮件发送。' },
+    mailInstead: '改用邮件发送', mailShotsHint: '邮件不会自动附上截图，请在邮件 App 里自行添加。',
+    privacyNote: '你发送的内容（说明、截图、选填的邮箱和上面列出的信息）会私下保存，只用来改进 App 和回复你。点「发送」之前，什么都不会发出。',
+    privacyLink: '隐私政策',
+  },
+  ja: {
+    pageTitle: 'ご意見・ご要望', typeLabel: '種類',
+    types: { bug: '不具合', crash: 'エラー・強制終了', suggestion: 'ご要望', other: 'その他', data: 'データの誤り' },
+    messageLabel: '内容',
+    ph: { bug: '何が起きましたか？本来はどうなるはずでしたか？再現する手順がわかれば教えてください。',
+          crash: 'エラーや強制終了が起きたとき、何をしていましたか？',
+          suggestion: 'アプリに追加・改善してほしいことを教えてください。',
+          other: 'ご自由にお書きください。',
+          data: 'どこが間違っていますか？正しくはどうなりますか？' },
+    shotsLabel: 'スクリーンショット（任意、3 枚まで）', addShot: '追加', removeShot: '削除',
+    emailLabel: 'メールアドレス（任意）', emailHint: '返信をご希望の場合のみご記入ください。',
+    sentWith: '一緒に送信される情報',
+    rowApp: 'アプリ', rowSystem: 'OS', rowDevice: '機種', rowLanguage: 'アプリの言語', rowCtx: '関連する内容',
+    send: '送信', sending: '送信中…',
+    doneTitle: 'ありがとうございました', doneBody: 'ご意見を受け付けました（番号 {n}）。このページを閉じて、アプリにお戻りください。',
+    noAppTitle: 'アプリから開いてください',
+    noAppBody: 'どのアプリのどのバージョンについてのご意見かわかるよう、アプリの設定からこのページを開いてください。',
+    err: { empty_message: '内容をご記入ください。',
+           invalid_email: 'メールアドレスが正しくないようです。',
+           captcha_failed: 'セキュリティ確認に失敗しました。もう一度お試しください。',
+           rate_limited: '短時間に送信が多すぎます。1 分ほど待ってからお試しください。',
+           too_large: 'スクリーンショットが大きすぎます。1 枚削除してからお試しください。',
+           image: 'この画像は追加できません。',
+           network: '送信できませんでした。インターネット接続を確認してもう一度お試しいただくか、メールでお送りください。',
+           server: 'サーバーで問題が発生しました。しばらくしてからお試しいただくか、メールでお送りください。' },
+    mailInstead: 'メールで送る', mailShotsHint: 'スクリーンショットはメールに自動で添付されません。メールアプリで添付してください。',
+    privacyNote: '送信された内容（ご意見、スクリーンショット、任意のメールアドレス、上記の情報）は非公開で保存され、アプリの改善とご返信にのみ使います。「送信」を押すまで何も送信されません。',
+    privacyLink: 'プライバシーポリシー',
+  },
+  ko: {
+    pageTitle: '의견 보내기', typeLabel: '유형',
+    types: { bug: '문제/버그', crash: '오류/강제 종료', suggestion: '제안', other: '기타', data: '정보 오류' },
+    messageLabel: '내용',
+    ph: { bug: '무슨 일이 있었나요? 원래는 어떻게 되어야 했나요? 다시 일어나게 하는 방법을 아시면 순서를 적어 주세요.',
+          crash: '오류나 강제 종료가 일어났을 때 무엇을 하고 계셨나요?',
+          suggestion: '앱에 추가되거나 개선되었으면 하는 점을 알려 주세요.',
+          other: '하고 싶은 말을 자유롭게 적어 주세요.',
+          data: '어디가 틀렸나요? 올바른 내용은 무엇인가요?' },
+    shotsLabel: '스크린샷 (선택, 최대 3장)', addShot: '추가', removeShot: '삭제',
+    emailLabel: '이메일 (선택)', emailHint: '답장을 원하실 때만 적어 주세요.',
+    sentWith: '함께 전송되는 정보',
+    rowApp: '앱', rowSystem: '시스템', rowDevice: '기기', rowLanguage: '앱 언어', rowCtx: '관련 내용',
+    send: '보내기', sending: '보내는 중…',
+    doneTitle: '감사합니다!', doneBody: '의견이 접수되었습니다(번호 {n}). 이 페이지를 닫고 앱으로 돌아가셔도 됩니다.',
+    noAppTitle: '앱에서 열어 주세요',
+    noAppBody: '어떤 앱의 어떤 버전에 대한 의견인지 알 수 있도록 앱 설정에서 이 페이지를 열어 주세요.',
+    err: { empty_message: '문제나 의견을 적어 주세요.',
+           invalid_email: '이메일 주소가 올바르지 않은 것 같습니다.',
+           captcha_failed: '보안 확인을 통과하지 못했습니다. 다시 시도해 주세요.',
+           rate_limited: '짧은 시간에 너무 많이 보냈습니다. 1분 후에 다시 시도해 주세요.',
+           too_large: '스크린샷이 너무 큽니다. 한 장을 삭제하고 다시 시도해 주세요.',
+           image: '이 이미지는 추가할 수 없습니다.',
+           network: '보내지 못했습니다. 인터넷 연결을 확인하고 다시 시도하거나 이메일로 보내 주세요.',
+           server: '문제가 발생했습니다. 잠시 후 다시 시도하거나 이메일로 보내 주세요.' },
+    mailInstead: '이메일로 보내기', mailShotsHint: '스크린샷은 이메일에 자동으로 첨부되지 않습니다. 메일 앱에서 직접 첨부해 주세요.',
+    privacyNote: '보내신 내용(내용, 스크린샷, 적어 주신 이메일, 위의 정보)은 비공개로 저장되며 앱 개선과 답장에만 사용됩니다. \'보내기\'를 누르기 전에는 아무것도 전송되지 않습니다.',
+    privacyLink: '개인정보처리방침',
+  },
+  es: {
+    pageTitle: 'Enviar comentarios', typeLabel: 'Tipo',
+    types: { bug: 'Problema / fallo', crash: 'Error / cierre inesperado', suggestion: 'Sugerencia', other: 'Otro', data: 'Información incorrecta' },
+    messageLabel: 'Descripción',
+    ph: { bug: '¿Qué pasó y qué esperabas que pasara? Si sabes cómo repetirlo, cuéntanos los pasos.',
+          crash: '¿Qué estabas haciendo cuando apareció el error o se cerró la app?',
+          suggestion: '¿Qué te gustaría que la app añadiera o mejorara?',
+          other: 'Cuéntanos lo que quieras.',
+          data: '¿Qué está mal y qué debería decir?' },
+    shotsLabel: 'Capturas de pantalla (opcional, hasta 3)', addShot: 'Añadir', removeShot: 'Quitar',
+    emailLabel: 'Correo electrónico (opcional)', emailHint: 'Solo si quieres recibir una respuesta.',
+    sentWith: 'Se envía junto con tus comentarios',
+    rowApp: 'App', rowSystem: 'Sistema', rowDevice: 'Dispositivo', rowLanguage: 'Idioma de la app', rowCtx: 'Relacionado con',
+    send: 'Enviar', sending: 'Enviando…',
+    doneTitle: '¡Gracias!', doneBody: 'Hemos recibido tus comentarios (n.º {n}). Puedes cerrar esta página y volver a la app.',
+    noAppTitle: 'Abre esta página desde la app',
+    noAppBody: 'Abre la página de comentarios desde los ajustes de la app, para que sepamos de qué app y versión se trata.',
+    err: { empty_message: 'Describe el problema o la idea.',
+           invalid_email: 'Esta dirección de correo no parece correcta.',
+           captcha_failed: 'No se superó la verificación de seguridad. Inténtalo de nuevo.',
+           rate_limited: 'Demasiados envíos en poco tiempo. Espera un minuto e inténtalo de nuevo.',
+           too_large: 'Las capturas son demasiado grandes. Quita una e inténtalo de nuevo.',
+           image: 'No se pudo añadir esta imagen.',
+           network: 'No se pudo enviar. Revisa tu conexión a internet e inténtalo de nuevo, o envíalo por correo.',
+           server: 'Algo salió mal por nuestra parte. Inténtalo más tarde o envíalo por correo.' },
+    mailInstead: 'Enviar por correo', mailShotsHint: 'Las capturas no se incluyen en el correo; adjúntalas en tu app de correo.',
+    privacyNote: 'Lo que envíes (la descripción, las capturas, tu correo si lo indicas y los datos de arriba) se guarda de forma privada y solo se usa para mejorar la app y responderte. No se envía nada hasta que toques Enviar.',
+    privacyLink: 'Política de privacidad',
+  },
+  'pt-BR': {
+    pageTitle: 'Enviar feedback', typeLabel: 'Tipo',
+    types: { bug: 'Problema / bug', crash: 'Erro / fechamento inesperado', suggestion: 'Sugestão', other: 'Outro', data: 'Informação errada' },
+    messageLabel: 'Descrição',
+    ph: { bug: 'O que aconteceu e o que você esperava? Se souber como repetir, descreva os passos.',
+          crash: 'O que você estava fazendo quando o erro ou o fechamento aconteceu?',
+          suggestion: 'O que você gostaria que o app tivesse ou fizesse melhor?',
+          other: 'Conte o que quiser.',
+          data: 'O que está errado e qual seria o certo?' },
+    shotsLabel: 'Capturas de tela (opcional, até 3)', addShot: 'Adicionar', removeShot: 'Remover',
+    emailLabel: 'E-mail (opcional)', emailHint: 'Só se quiser receber uma resposta.',
+    sentWith: 'Enviado junto com seu feedback',
+    rowApp: 'App', rowSystem: 'Sistema', rowDevice: 'Aparelho', rowLanguage: 'Idioma do app', rowCtx: 'Relacionado a',
+    send: 'Enviar', sending: 'Enviando…',
+    doneTitle: 'Obrigado!', doneBody: 'Recebemos seu feedback (n.º {n}). Você pode fechar esta página e voltar ao app.',
+    noAppTitle: 'Abra esta página pelo app',
+    noAppBody: 'Abra a página de feedback pelas configurações do app, para sabermos de qual app e versão se trata.',
+    err: { empty_message: 'Descreva o problema ou a ideia.',
+           invalid_email: 'Este endereço de e-mail não parece correto.',
+           captcha_failed: 'A verificação de segurança não passou. Tente de novo.',
+           rate_limited: 'Muitos envios em pouco tempo. Aguarde um minuto e tente de novo.',
+           too_large: 'As capturas de tela são grandes demais. Remova uma e tente de novo.',
+           image: 'Não foi possível adicionar esta imagem.',
+           network: 'Não foi possível enviar. Verifique sua conexão com a internet e tente de novo, ou envie por e-mail.',
+           server: 'Algo deu errado do nosso lado. Tente mais tarde ou envie por e-mail.' },
+    mailInstead: 'Enviar por e-mail', mailShotsHint: 'As capturas de tela não vão no e-mail; anexe-as no seu app de e-mail.',
+    privacyNote: 'O que você enviar (a descrição, as capturas de tela, seu e-mail, se informado, e os dados acima) fica guardado de forma privada e é usado só para melhorar o app e responder a você. Nada é enviado antes de você tocar em Enviar.',
+    privacyLink: 'Política de Privacidade',
+  },
+  fr: {
+    pageTitle: 'Envoyer des commentaires', typeLabel: 'Type',
+    types: { bug: 'Problème / bug', crash: 'Erreur / plantage', suggestion: 'Suggestion', other: 'Autre', data: 'Information erronée' },
+    messageLabel: 'Description',
+    ph: { bug: 'Que s’est-il passé, et à quoi vous attendiez-vous ? Si vous savez comment le reproduire, indiquez les étapes.',
+          crash: 'Que faisiez-vous quand l’erreur ou le plantage s’est produit ?',
+          suggestion: 'Qu’aimeriez-vous voir ajouté ou amélioré dans l’app ?',
+          other: 'Dites-nous ce que vous voulez.',
+          data: 'Qu’est-ce qui est faux, et quelle serait la bonne information ?' },
+    shotsLabel: 'Captures d’écran (facultatif, 3 maximum)', addShot: 'Ajouter', removeShot: 'Retirer',
+    emailLabel: 'E-mail (facultatif)', emailHint: 'Seulement si vous souhaitez une réponse.',
+    sentWith: 'Envoyé avec vos commentaires',
+    rowApp: 'App', rowSystem: 'Système', rowDevice: 'Appareil', rowLanguage: 'Langue de l’app', rowCtx: 'Concerne',
+    send: 'Envoyer', sending: 'Envoi…',
+    doneTitle: 'Merci !', doneBody: 'Nous avons bien reçu vos commentaires (n° {n}). Vous pouvez fermer cette page et revenir à l’app.',
+    noAppTitle: 'Ouvrez cette page depuis l’app',
+    noAppBody: 'Ouvrez la page de commentaires depuis les réglages de l’app, pour que nous sachions de quelle app et de quelle version il s’agit.',
+    err: { empty_message: 'Décrivez le problème ou l’idée.',
+           invalid_email: 'Cette adresse e-mail ne semble pas correcte.',
+           captcha_failed: 'La vérification de sécurité a échoué. Réessayez.',
+           rate_limited: 'Trop d’envois en peu de temps. Attendez une minute et réessayez.',
+           too_large: 'Les captures d’écran sont trop lourdes. Retirez-en une et réessayez.',
+           image: 'Impossible d’ajouter cette image.',
+           network: 'Envoi impossible. Vérifiez votre connexion Internet et réessayez, ou envoyez-le par e-mail.',
+           server: 'Un problème est survenu de notre côté. Réessayez plus tard ou envoyez-le par e-mail.' },
+    mailInstead: 'Envoyer par e-mail', mailShotsHint: 'Les captures d’écran ne sont pas jointes à l’e-mail ; ajoutez-les dans votre app de messagerie.',
+    privacyNote: 'Ce que vous envoyez (la description, les captures d’écran, votre e-mail s’il est indiqué et les informations ci-dessus) est conservé de façon privée et sert uniquement à améliorer l’app et à vous répondre. Rien n’est envoyé avant que vous touchiez Envoyer.',
+    privacyLink: 'Politique de confidentialité',
+  },
+  de: {
+    pageTitle: 'Feedback senden', typeLabel: 'Art',
+    types: { bug: 'Problem / Fehler', crash: 'Fehlermeldung / Absturz', suggestion: 'Vorschlag', other: 'Sonstiges', data: 'Falsche Angabe' },
+    messageLabel: 'Beschreibung',
+    ph: { bug: 'Was ist passiert, und was hättest du erwartet? Wenn du weißt, wie es sich wiederholen lässt, beschreib bitte die Schritte.',
+          crash: 'Was hast du gerade gemacht, als der Fehler oder Absturz passiert ist?',
+          suggestion: 'Was soll die App zusätzlich können oder besser machen?',
+          other: 'Schreib uns, was du möchtest.',
+          data: 'Was ist falsch, und wie wäre es richtig?' },
+    shotsLabel: 'Bildschirmfotos (optional, bis zu 3)', addShot: 'Hinzufügen', removeShot: 'Entfernen',
+    emailLabel: 'E-Mail (optional)', emailHint: 'Nur wenn du eine Antwort möchtest.',
+    sentWith: 'Wird mit deinem Feedback gesendet',
+    rowApp: 'App', rowSystem: 'System', rowDevice: 'Gerät', rowLanguage: 'App-Sprache', rowCtx: 'Bezieht sich auf',
+    send: 'Senden', sending: 'Wird gesendet…',
+    doneTitle: 'Danke!', doneBody: 'Dein Feedback ist angekommen (Nr. {n}). Du kannst diese Seite schließen und zur App zurückkehren.',
+    noAppTitle: 'Öffne diese Seite aus der App',
+    noAppBody: 'Öffne die Feedback-Seite bitte aus den Einstellungen der App, damit wir wissen, um welche App und Version es geht.',
+    err: { empty_message: 'Bitte beschreib das Problem oder die Idee.',
+           invalid_email: 'Diese E-Mail-Adresse scheint nicht zu stimmen.',
+           captcha_failed: 'Die Sicherheitsprüfung ist fehlgeschlagen. Bitte versuch es noch einmal.',
+           rate_limited: 'Zu viele Sendungen in kurzer Zeit. Bitte warte eine Minute und versuch es dann noch einmal.',
+           too_large: 'Die Bildschirmfotos sind zu groß. Entferne eines und versuch es noch einmal.',
+           image: 'Dieses Bild konnte nicht hinzugefügt werden.',
+           network: 'Senden nicht möglich. Prüf deine Internetverbindung und versuch es noch einmal, oder schick es per E-Mail.',
+           server: 'Bei uns ist etwas schiefgelaufen. Versuch es später noch einmal, oder schick es per E-Mail.' },
+    mailInstead: 'Per E-Mail senden', mailShotsHint: 'Bildschirmfotos werden nicht automatisch angehängt; füg sie in deiner Mail-App hinzu.',
+    privacyNote: 'Was du sendest (Beschreibung, Bildschirmfotos, deine E-Mail-Adresse, falls angegeben, und die Angaben oben), wird vertraulich gespeichert und nur verwendet, um die App zu verbessern und dir zu antworten. Erst wenn du auf „Senden“ tippst, wird etwas gesendet.',
+    privacyLink: 'Datenschutzerklärung',
+  },
+  id: {
+    pageTitle: 'Kirim masukan', typeLabel: 'Jenis',
+    types: { bug: 'Masalah / bug', crash: 'Error / aplikasi tertutup sendiri', suggestion: 'Saran', other: 'Lainnya', data: 'Informasi salah' },
+    messageLabel: 'Keterangan',
+    ph: { bug: 'Apa yang terjadi, dan apa yang seharusnya terjadi? Jika tahu cara mengulanginya, tuliskan langkah-langkahnya.',
+          crash: 'Apa yang sedang Anda lakukan saat error terjadi atau aplikasi tertutup sendiri?',
+          suggestion: 'Apa yang ingin ditambahkan atau diperbaiki di aplikasi?',
+          other: 'Tulis apa saja yang ingin Anda sampaikan.',
+          data: 'Apa yang salah, dan seharusnya seperti apa?' },
+    shotsLabel: 'Tangkapan layar (opsional, maksimal 3)', addShot: 'Tambah', removeShot: 'Hapus',
+    emailLabel: 'Email (opsional)', emailHint: 'Isi hanya jika Anda ingin dibalas.',
+    sentWith: 'Ikut terkirim bersama masukan Anda',
+    rowApp: 'Aplikasi', rowSystem: 'Sistem', rowDevice: 'Perangkat', rowLanguage: 'Bahasa aplikasi', rowCtx: 'Terkait',
+    send: 'Kirim', sending: 'Mengirim…',
+    doneTitle: 'Terima kasih!', doneBody: 'Masukan Anda sudah kami terima (No. {n}). Anda bisa menutup halaman ini dan kembali ke aplikasi.',
+    noAppTitle: 'Buka halaman ini dari aplikasi',
+    noAppBody: 'Buka halaman masukan dari pengaturan aplikasi, agar kami tahu aplikasi dan versi mana yang dimaksud.',
+    err: { empty_message: 'Tuliskan masalah atau ide Anda.',
+           invalid_email: 'Alamat email ini sepertinya tidak benar.',
+           captcha_failed: 'Pemeriksaan keamanan tidak lolos. Silakan coba lagi.',
+           rate_limited: 'Terlalu sering mengirim dalam waktu singkat. Tunggu satu menit lalu coba lagi.',
+           too_large: 'Tangkapan layar terlalu besar. Hapus satu lalu coba lagi.',
+           image: 'Gambar ini tidak bisa ditambahkan.',
+           network: 'Gagal mengirim. Periksa koneksi internet lalu coba lagi, atau kirim lewat email.',
+           server: 'Terjadi masalah di pihak kami. Coba lagi nanti, atau kirim lewat email.' },
+    mailInstead: 'Kirim lewat email', mailShotsHint: 'Tangkapan layar tidak ikut terlampir di email; lampirkan sendiri di aplikasi email Anda.',
+    privacyNote: 'Yang Anda kirim (keterangan, tangkapan layar, email jika diisi, dan data di atas) disimpan secara pribadi dan hanya dipakai untuk memperbaiki aplikasi dan membalas Anda. Tidak ada yang terkirim sebelum Anda mengetuk Kirim.',
+    privacyLink: 'Kebijakan Privasi',
+  },
+  vi: {
+    pageTitle: 'Gửi phản hồi', typeLabel: 'Loại',
+    types: { bug: 'Sự cố / lỗi', crash: 'Báo lỗi / ứng dụng tự thoát', suggestion: 'Góp ý', other: 'Khác', data: 'Thông tin sai' },
+    messageLabel: 'Mô tả',
+    ph: { bug: 'Đã xảy ra chuyện gì, và đúng ra phải thế nào? Nếu biết cách làm nó xảy ra lại, hãy ghi các bước.',
+          crash: 'Bạn đang làm gì khi lỗi xảy ra hoặc ứng dụng tự thoát?',
+          suggestion: 'Bạn muốn ứng dụng thêm hoặc cải thiện điều gì?',
+          other: 'Hãy cho chúng tôi biết bất cứ điều gì.',
+          data: 'Chỗ nào sai, và đúng ra phải là gì?' },
+    shotsLabel: 'Ảnh chụp màn hình (không bắt buộc, tối đa 3)', addShot: 'Thêm', removeShot: 'Xóa',
+    emailLabel: 'Email (không bắt buộc)', emailHint: 'Chỉ điền nếu bạn muốn được trả lời.',
+    sentWith: 'Gửi kèm phản hồi của bạn',
+    rowApp: 'Ứng dụng', rowSystem: 'Hệ điều hành', rowDevice: 'Thiết bị', rowLanguage: 'Ngôn ngữ ứng dụng', rowCtx: 'Liên quan đến',
+    send: 'Gửi', sending: 'Đang gửi…',
+    doneTitle: 'Cảm ơn bạn!', doneBody: 'Chúng tôi đã nhận được phản hồi của bạn (số {n}). Bạn có thể đóng trang này và quay lại ứng dụng.',
+    noAppTitle: 'Hãy mở trang này từ ứng dụng',
+    noAppBody: 'Hãy mở trang phản hồi từ phần cài đặt của ứng dụng, để chúng tôi biết đó là ứng dụng và phiên bản nào.',
+    err: { empty_message: 'Hãy mô tả sự cố hoặc ý tưởng.',
+           invalid_email: 'Địa chỉ email này có vẻ không đúng.',
+           captcha_failed: 'Chưa qua được bước kiểm tra bảo mật. Hãy thử lại.',
+           rate_limited: 'Gửi quá nhiều trong thời gian ngắn. Hãy đợi một phút rồi thử lại.',
+           too_large: 'Ảnh chụp màn hình quá lớn. Hãy xóa bớt một ảnh rồi thử lại.',
+           image: 'Không thể thêm ảnh này.',
+           network: 'Không gửi được. Hãy kiểm tra kết nối mạng rồi thử lại, hoặc gửi qua email.',
+           server: 'Đã có sự cố từ phía chúng tôi. Hãy thử lại sau, hoặc gửi qua email.' },
+    mailInstead: 'Gửi qua email', mailShotsHint: 'Email sẽ không tự đính kèm ảnh chụp màn hình; hãy tự đính kèm trong ứng dụng email.',
+    privacyNote: 'Những gì bạn gửi (mô tả, ảnh chụp màn hình, email nếu có và các thông tin ở trên) được lưu riêng tư và chỉ dùng để cải thiện ứng dụng và trả lời bạn. Không có gì được gửi đi cho đến khi bạn nhấn Gửi.',
+    privacyLink: 'Chính sách quyền riêng tư',
+  },
+  th: {
+    pageTitle: 'ส่งความคิดเห็น', typeLabel: 'ประเภท',
+    types: { bug: 'ปัญหา / บั๊ก', crash: 'ข้อผิดพลาด / แอปปิดเอง', suggestion: 'ข้อเสนอแนะ', other: 'อื่น ๆ', data: 'ข้อมูลผิด' },
+    messageLabel: 'รายละเอียด',
+    ph: { bug: 'เกิดอะไรขึ้น และควรจะเป็นอย่างไร ถ้าทราบวิธีทำให้เกิดซ้ำ โปรดเขียนขั้นตอนไว้ด้วย',
+          crash: 'ตอนที่เกิดข้อผิดพลาดหรือแอปปิดเอง คุณกำลังทำอะไรอยู่',
+          suggestion: 'อยากให้แอปเพิ่มหรือปรับปรุงอะไร',
+          other: 'เขียนสิ่งที่อยากบอกได้เลย',
+          data: 'ตรงไหนผิด และที่ถูกต้องควรเป็นอย่างไร' },
+    shotsLabel: 'ภาพหน้าจอ (ไม่บังคับ สูงสุด 3 ภาพ)', addShot: 'เพิ่ม', removeShot: 'ลบ',
+    emailLabel: 'อีเมล (ไม่บังคับ)', emailHint: 'กรอกเฉพาะเมื่ออยากได้รับคำตอบ',
+    sentWith: 'ส่งไปพร้อมความคิดเห็นของคุณ',
+    rowApp: 'แอป', rowSystem: 'ระบบ', rowDevice: 'อุปกรณ์', rowLanguage: 'ภาษาของแอป', rowCtx: 'เกี่ยวกับ',
+    send: 'ส่ง', sending: 'กำลังส่ง…',
+    doneTitle: 'ขอบคุณ!', doneBody: 'เราได้รับความคิดเห็นของคุณแล้ว (หมายเลข {n}) ปิดหน้านี้แล้วกลับไปที่แอปได้เลย',
+    noAppTitle: 'โปรดเปิดหน้านี้จากแอป',
+    noAppBody: 'โปรดเปิดหน้าส่งความคิดเห็นจากการตั้งค่าของแอป เพื่อให้เราทราบว่าเป็นแอปและเวอร์ชันใด',
+    err: { empty_message: 'โปรดเขียนปัญหาหรือความคิดของคุณ',
+           invalid_email: 'ที่อยู่อีเมลนี้ดูเหมือนจะไม่ถูกต้อง',
+           captcha_failed: 'ตรวจสอบความปลอดภัยไม่ผ่าน โปรดลองอีกครั้ง',
+           rate_limited: 'ส่งบ่อยเกินไปในเวลาสั้น ๆ โปรดรอหนึ่งนาทีแล้วลองอีกครั้ง',
+           too_large: 'ภาพหน้าจอใหญ่เกินไป โปรดลบออกหนึ่งภาพแล้วลองอีกครั้ง',
+           image: 'เพิ่มภาพนี้ไม่ได้',
+           network: 'ส่งไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง หรือส่งทางอีเมล',
+           server: 'เกิดปัญหาที่ฝั่งเรา โปรดลองใหม่ภายหลัง หรือส่งทางอีเมล' },
+    mailInstead: 'ส่งทางอีเมล', mailShotsHint: 'อีเมลจะไม่แนบภาพหน้าจอให้อัตโนมัติ โปรดแนบเองในแอปอีเมล',
+    privacyNote: 'สิ่งที่คุณส่ง (รายละเอียด ภาพหน้าจอ อีเมลถ้ากรอก และข้อมูลด้านบน) จะเก็บไว้เป็นส่วนตัว และใช้เพื่อปรับปรุงแอปและตอบกลับคุณเท่านั้น จะไม่มีอะไรถูกส่งออกไปจนกว่าคุณจะแตะ “ส่ง”',
+    privacyLink: 'นโยบายความเป็นส่วนตัว',
+  },
+};
+
+// ===== 读参数、选语言 =====
+// 浏览器沿用同一个分页、只换 # 后面时，按新参数重新开始
+window.addEventListener('hashchange', () => location.reload());
+const params = new URLSearchParams(location.hash.slice(1));
+const get = (k) => (params.get(k) || '').trim();
+const appId = get('app');
+const meta = { v: get('v'), os: get('os').toLowerCase(), osv: get('osv'), device: get('device'), lang: get('lang') };
+const ctx = get('ctx');
+const showData = get('type') === 'data';
+
+function pickLang(candidates) {
+  const codes = Object.keys(TEXT);
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const c = raw.toLowerCase().replace(/_/g, '-');
+    const exact = codes.find((x) => x.toLowerCase() === c);
+    if (exact) return exact;
+    if (c === 'zh' || c.startsWith('zh-')) return /hant|tw|hk|mo/.test(c) ? 'zh-Hant' : 'zh-Hans';
+    if (c === 'pt' || c.startsWith('pt-')) return 'pt-BR';
+    if (c === 'in' || c.startsWith('in-')) return 'id'; // Java 旧的印尼语代码
+    const base = codes.find((x) => x.toLowerCase() === c.split('-')[0]);
+    if (base) return base;
+  }
+  return 'en';
+}
+const lang = pickLang([meta.lang, ...(navigator.languages || [navigator.language])]);
+const t = TEXT[lang];
+document.documentElement.lang = lang;
+
+const $ = (id) => document.getElementById(id);
+for (const el of document.querySelectorAll('[data-t]')) el.textContent = t[el.dataset.t];
+document.title = t.pageTitle;
+
+// ===== 状态 =====
+let appName = appId;
+let type = showData ? 'data' : 'bug';
+const shots = []; // { base64, url }
+let widgetId = null;
+let pendingToken = null;
+
+if (!/^[a-z0-9-]{1,40}$/.test(appId)) {
+  $('no-app').hidden = false;
+} else {
+  $('form').hidden = false;
+  setupForm();
+  loadApp();
+}
+
+function setupForm() {
+  // 类型
+  const types = ['bug', 'crash', 'suggestion', 'other'];
+  if (showData) types.unshift('data');
+  for (const id of types) {
+    const label = document.createElement('label');
+    label.innerHTML = '<input type="radio" name="type"><span></span>';
+    label.querySelector('input').value = id;
+    label.querySelector('input').checked = id === type;
+    label.querySelector('span').textContent = t.types[id];
+    label.querySelector('input').addEventListener('change', () => { type = id; updatePlaceholder(); });
+    $('types').append(label);
+  }
+  updatePlaceholder();
+
+  const message = $('message');
+  message.addEventListener('input', () => { $('counter').textContent = `${message.value.length} / 5000`; });
+
+  $('file').addEventListener('change', addShots);
+  $('form').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+  renderMeta();
+}
+
+function updatePlaceholder() { $('message').placeholder = t.ph[type]; }
+
+function osName() {
+  const name = { android: 'Android', ios: 'iOS' }[meta.os] || meta.os;
+  return [name, meta.osv].filter(Boolean).join(' ');
+}
+
+function metaRows() {
+  return [
+    [t.rowApp, [appName, meta.v].filter(Boolean).join(' ')],
+    [t.rowSystem, osName()],
+    [t.rowDevice, meta.device],
+    [t.rowLanguage, LANG_NAMES[meta.lang] || meta.lang],
+    [t.rowCtx, ctx],
+  ].filter(([, v]) => v);
+}
+
+function renderMeta() {
+  const dl = $('meta');
+  dl.replaceChildren();
+  for (const [k, v] of metaRows()) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    dl.append(dt, dd);
+  }
+}
+
+async function loadApp() {
+  $('app-name').textContent = appName;
+  try {
+    const res = await fetch(`${API}/api/apps/${appId}`);
+    if (res.status === 404) { $('form').hidden = true; $('no-app').hidden = false; return; }
+    const info = await res.json();
+    appName = (info.names && info.names[lang]) || info.name || appId;
+    $('app-name').textContent = appName;
+    if (info.privacy) {
+      const link = $('privacy-link');
+      link.href = info.privacy + (['en', 'zh-Hans', 'zh-Hant', 'ja'].includes(lang) ? `#${lang}` : '');
+      link.hidden = false;
+    }
+    renderMeta();
+  } catch {
+    // 连不上就先这样，送出时会再告诉用户
+  }
+}
+
+// ===== 截图：在浏览器里缩小、压成 JPEG =====
+async function addShots(e) {
+  const files = [...e.target.files].slice(0, MAX_SHOTS - shots.length);
+  e.target.value = '';
+  if (!files.length) return;
+  $('add-shot').classList.add('busy');
+  hideError();
+  for (const file of files) {
+    try {
+      const blob = await compress(file);
+      shots.push({ base64: await toBase64(blob), url: URL.createObjectURL(blob) });
+    } catch {
+      showError(t.err.image);
+    }
+  }
+  $('add-shot').classList.remove('busy');
+  renderShots();
+}
+
+async function decodeImage(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    await img.decode();
+    return img;
+  }
+}
+
+async function compress(file) {
+  const img = await decodeImage(file);
+  const w0 = img.naturalWidth || img.width;
+  const h0 = img.naturalHeight || img.height;
+  let scale = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w0 * scale));
+    canvas.height = Math.max(1, Math.round(h0 * scale));
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.drawImage(img, 0, 0, canvas.width, canvas.height);
+    for (const q of [0.82, 0.7, 0.58]) {
+      const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
+      if (blob && blob.size <= MAX_SHOT_BYTES) return blob;
+    }
+    scale *= 0.75;
+  }
+  throw new Error('too_large');
+}
+
+function toBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+function renderShots() {
+  for (const el of [...$('shots').querySelectorAll('.shot')]) el.remove();
+  shots.forEach((shot, i) => {
+    const div = document.createElement('div');
+    div.className = 'shot';
+    div.innerHTML = '<img alt=""><button type="button">×</button>';
+    div.querySelector('img').src = shot.url;
+    const btn = div.querySelector('button');
+    btn.setAttribute('aria-label', t.removeShot);
+    btn.addEventListener('click', () => { URL.revokeObjectURL(shot.url); shots.splice(i, 1); renderShots(); });
+    $('add-shot').before(div);
+  });
+  $('add-shot').hidden = shots.length >= MAX_SHOTS;
+}
+
+// ===== Turnstile（防机器人；多数情况不用点）=====
+const TURNSTILE_LANG = { 'zh-Hant': 'zh-tw', 'zh-Hans': 'zh-cn', 'pt-BR': 'pt-br' };
+window.onTurnstileLoad = () => {
+  widgetId = turnstile.render('#turnstile', {
+    sitekey: SITEKEY,
+    execution: 'execute',
+    appearance: 'interaction-only',
+    language: TURNSTILE_LANG[lang] || lang,
+    callback: (token) => { pendingToken?.resolve(token); pendingToken = null; },
+    'error-callback': () => { pendingToken?.reject(new Error('captcha_failed')); pendingToken = null; },
+    'timeout-callback': () => { pendingToken?.reject(new Error('captcha_failed')); pendingToken = null; },
+  });
+};
+const ts = document.createElement('script');
+ts.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
+ts.async = true;
+document.head.append(ts);
+
+function getToken() {
+  return new Promise((resolve, reject) => {
+    if (!window.turnstile || widgetId === null) return reject(new Error('network'));
+    pendingToken = { resolve, reject };
+    turnstile.reset(widgetId);
+    turnstile.execute(widgetId);
+  });
+}
+
+// ===== 送出 =====
+const EMAIL = /^[^\s@<>()[\]"',;:\\]+@[^\s@<>()[\]"',;:\\]+\.[^\s@<>()[\]"',;:\\]+$/;
+
+async function submit() {
+  hideError();
+  const message = $('message').value.trim();
+  const email = $('email').value.trim();
+  if (!message) { showError(t.err.empty_message); $('message').focus(); return; }
+  if (email && !EMAIL.test(email)) { showError(t.err.invalid_email); $('email').focus(); return; }
+
+  const send = $('send');
+  send.disabled = true;
+  send.textContent = t.sending;
+  try {
+    const token = await getToken();
+    const res = await fetch(`${API}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app: appId, type, message, email, ctx, meta,
+        website: $('website').value,
+        screenshots: shots.map((s) => s.base64),
+        turnstileToken: token,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) return showDone(data.number);
+    showError(t.err[data.error] || t.err.server, !t.err[data.error] || data.error === 'captcha_failed');
+  } catch (e) {
+    showError(e.message === 'captcha_failed' ? t.err.captcha_failed : t.err.network, true);
+  } finally {
+    send.disabled = false;
+    send.textContent = t.send;
+  }
+}
+
+function showDone(number) {
+  $('form').hidden = true;
+  $('done-body').textContent = t.doneBody.replace('{n}', number ? `#${number}` : '—');
+  $('done').hidden = false;
+  window.scrollTo(0, 0);
+}
+
+function showError(text, offerMail = false) {
+  $('error-text').textContent = text;
+  $('mail').hidden = !offerMail;
+  if (offerMail) {
+    const subject = `[${appName}] ${t.types[type]}`;
+    const lines = metaRows().map(([k, v]) => `${k}: ${v}`);
+    const body = `${$('message').value.trim()}\n\n---\n${lines.join('\n')}`;
+    $('mail-link').href = `mailto:${CONTACT}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    $('mail-hint').hidden = shots.length === 0;
+  }
+  $('error').hidden = false;
+}
+
+function hideError() { $('error').hidden = true; }
+</script>
+</body>
+</html>
